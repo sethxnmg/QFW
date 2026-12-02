@@ -1,0 +1,90 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Build artifacts
+dist/
+build/
+*.egg-info/
+*.whl
+
+# Local stack
+.local-stack-ready
+.pre-commit-installed
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Environment files (secrets!)
+.env
+.env.local
+.env.*.local
+
+# Logs
+*.log
+logs/
+
+# Coverage
+.coverage
+coverage.xml
+htmlcov/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Type checking
+*.pyc
+
+# Security reports
+pip-audit-report.json
+trufflehog-report.json
+trivy-results.sarif
+
+# Documentation build
+site/
+
+# Temporary files
+*.tmp
+*.temp
+tmp/
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+
+# Kubernetes
+kubeconfig*
+
+# Docker
+.docker/
+
+# Pact
+pacts/
+
+# Chaos
+chaos-results/
+
+# SBOM
+sbom.json

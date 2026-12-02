@@ -1,0 +1,343 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  schedule:
+    - cron: '0 2 * * 1'  # Weekly security scan
+
+env:
+  PYTHON_VERSION: '3.11'
+  NODE_VERSION: '20'
+
+jobs:
+  # ============================================================
+  # CODE QUALITY
+  # ============================================================
+  lint:
+    name: Lint & Format
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install dependencies
+        run: uv sync --all-extras
+      - name: Run ruff check
+        run: uv run ruff check src tests scripts
+      - name: Run ruff format check
+        run: uv run ruff format --check src tests scripts
+      - name: Run mypy
+        run: uv run mypy --strict src
+
+  # ============================================================
+  # UNIT TESTS
+  # ============================================================
+  test-unit:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install dependencies
+        run: uv sync --all-extras
+      - name: Run unit tests
+        run: uv run pytest tests/unit -xvs --cov=src --cov-report=xml
+      - name: Upload coverage
+        uses: codecov/codecov-action@v4
+        with:
+          files: ./coverage.xml
+          flags: unit
+
+  # ============================================================
+  # INTEGRATION TESTS (Testcontainers)
+  # ============================================================
+  test-integration:
+    name: Integration Tests
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: test
+          POSTGRES_USER: test
+          POSTGRES_PASSWORD: test
+        ports: 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+      kafka:
+        image: confluentinc/cp-kafka:7.6.0
+        env:
+          KAFKA_NODE_ID: 1
+          KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+          KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+          KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092
+          KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+          KAFKA_PROCESS_ROLES: broker,controller
+          KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+          KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+          KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+          KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+          KAFKA_LOG_DIRS: /var/lib/kafka/data
+          KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
+        ports: 9092:9092
+      minio:
+        image: minio/minio:latest
+        env:
+          MINIO_ROOT_USER: minioadmin
+          MINIO_ROOT_PASSWORD: minioadmin
+        ports: 9000:9000
+        command: server /data --console-address ":9001"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install dependencies
+        run: uv sync --all-extras
+      - name: Run integration tests
+        run: uv run pytest tests/integration -xvs
+        env:
+          TEST_POSTGRES_DSN: postgresql://test:test@localhost:5432/test
+          TEST_KAFKA_BOOTSTRAP: localhost:9092
+          TEST_MINIO_ENDPOINT: localhost:9000
+          TEST_MINIO_ACCESS_KEY: minioadmin
+          TEST_MINIO_SECRET_KEY: minioadmin
+
+  # ============================================================
+  # CONTRACT TESTS (Pact)
+  # ============================================================
+  test-contract:
+    name: Contract Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install dependencies
+        run: uv sync --all-extras
+      - name: Run contract tests
+        run: uv run pytest tests/contract -xvs
+      - name: Publish pacts
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          uv run pact-broker publish pacts \
+            --broker-base-url ${{ secrets.PACT_BROKER_URL }} \
+            --broker-token ${{ secrets.PACT_BROKER_TOKEN }} \
+            --consumer-app-version ${{ github.sha }}
+
+  # ============================================================
+  # CHAOS TESTS (Litmus)
+  # ============================================================
+  test-chaos:
+    name: Chaos Experiments
+    runs-on: ubuntu-latest
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/k8s-set-context@v4
+        with:
+          kubeconfig: ${{ secrets.KUBECONFIG_STAGING }}
+      - name: Run chaos experiments
+        run: |
+          kubectl apply -f tests/chaos/experiments/
+          # Wait for experiments to complete
+          sleep 300
+          kubectl get chaosresults -A
+      - name: Verify core system unaffected
+        run: |
+          # Check core ledger write latency unchanged
+          curl -f ${{ secrets.CORE_LEDGER_HEALTH_ENDPOINT }}
+
+  # ============================================================
+  # SECURITY SCANNING
+  # ============================================================
+  security-scan:
+    name: Security Scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install dependencies
+        run: uv sync --all-extras
+      - name: Run pip-audit
+        run: uv run pip-audit --format=json --output=pip-audit-report.json
+      - name: Run trufflehog
+        run: uv run trufflehog filesystem . --fail --json > trufflehog-report.json
+      - name: Run Trivy filesystem scan
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+      - name: Upload Trivy results
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-results.sarif
+      - name: Run Trivy container scan (on built images)
+        if: github.event_name == 'push'
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'image'
+          scan-ref: 'ghcr.io/axiom-hive/axiom-hive:${{ github.sha }}'
+          format: 'sarif'
+          output: 'trivy-container.sarif'
+      - name: Upload container scan results
+        if: github.event_name == 'push'
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: trivy-container.sarif
+
+  # ============================================================
+  # DEPENDENCY REVIEW
+  # ============================================================
+  dependency-review:
+    name: Dependency Review
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+    steps:
+      - name: Dependency Review
+        uses: actions/dependency-review-action@v4
+        with:
+          config-file: '.github/dependency-review-config.yml'
+          fail-on-severity: high
+
+  # ============================================================
+  # BUILD ARTIFACTS
+  # ============================================================
+  build:
+    name: Build Artifacts
+    runs-on: ubuntu-latest
+    needs: [lint, test-unit, test-integration, test-contract, security-scan]
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install dependencies
+        run: uv sync --all-extras
+      - name: Build wheels
+        run: uv build --wheel
+      - name: Build SBOM
+        run: |
+          uv run cyclonedx-py -o dist/sbom.json .
+      - name: Build Docker images
+        run: |
+          docker build -t ghcr.io/axiom-hive/axiom-hive:${{ github.sha }} -f Dockerfile .
+          docker build -t ghcr.io/axiom-hive/axiom-hive:latest -f Dockerfile .
+      - name: Push to GHCR
+        if: github.ref == 'refs/heads/main'
+        run: |
+          echo ${{ secrets.GITHUB_TOKEN }} | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+          docker push ghcr.io/axiom-hive/axiom-hive:${{ github.sha }}
+          docker push ghcr.io/axiom-hive/axiom-hive:latest
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-artifacts
+          path: |
+            dist/*.whl
+            dist/sbom.json
+          retention-days: 30
+
+  # ============================================================
+  # DEPLOY STAGING
+  # ============================================================
+  deploy-staging:
+    name: Deploy Staging
+    runs-on: ubuntu-latest
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/k8s-set-context@v4
+        with:
+          kubeconfig: ${{ secrets.KUBECONFIG_STAGING }}
+      - name: Deploy to staging (blue/green)
+        run: |
+          kubectl apply -k infrastructure/kubernetes/overlays/staging
+          helm upgrade --install axiom-hive infrastructure/kubernetes/charts/axiom-hive \
+            -n axiom-hive-staging --create-namespace --wait \
+            --set image.tag=${{ github.sha }}
+      - name: Run smoke tests
+        run: |
+          curl -f https://staging.axiom-hive.io/health
+          curl -f https://staging.axiom-hive.io/metrics
+
+  # ============================================================
+  # DEPLOY PROD (CANARY)
+  # ============================================================
+  deploy-prod:
+    name: Deploy Prod (Canary)
+    runs-on: ubuntu-latest
+    needs: deploy-staging
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/k8s-set-context@v4
+        with:
+          kubeconfig: ${{ secrets.KUBECONFIG_PROD }}
+      - name: Deploy canary (5%)
+        run: |
+          helm upgrade --install axiom-hive infrastructure/kubernetes/charts/axiom-hive \
+            -n axiom-hive-prod --create-namespace --wait \
+            --set image.tag=${{ github.sha }} \
+            --set canary.enabled=true,canary.weight=5 \
+            --set canary.analysis.interval=10m,canary.analysis.threshold=1
+      - name: Wait for canary analysis
+        run: |
+          sleep 600  # 10 min observation
+      - name: Promote to 25%
+        run: |
+          helm upgrade axiom-hive infrastructure/kubernetes/charts/axiom-hive \
+            -n axiom-hive-prod --wait \
+            --set canary.weight=25
+      - name: Wait for canary analysis
+        run: |
+          sleep 1200  # 20 min observation
+      - name: Promote to 100%
+        run: |
+          helm upgrade axiom-hive infrastructure/kubernetes/charts/axiom-hive \
+            -n axiom-hive-prod --wait \
+            --set canary.enabled=false
+      - name: Verify deployment
+        run: |
+          curl -f https://api.axiom-hive.io/health
+          curl -f https://api.axiom-hive.io/metrics
+
+  # ============================================================
+  # DOCUMENTATION
+  # ============================================================
+  docs:
+    name: Build Docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v3
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - name: Install dependencies
+        run: uv sync --extra docs
+      - name: Build docs
+        run: uv run mkdocs build -d site
+      - name: Deploy to GitHub Pages
+        if: github.ref == 'refs/heads/main'
+        uses: peaceiris/actions-gh-pages@v3
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./site

@@ -1,0 +1,255 @@
+[project]
+name = "axiom-hive"
+version = "1.0.0"
+description = "Supportive utility layers for payment and financial systems"
+readme = "README.md"
+license = {text = "Apache-2.0"}
+requires-python = ">=3.11"
+authors = [
+    {name = "Axiom Hive Contributors", email = "maintainers@axiomhive.io"}
+]
+maintainers = [
+    {name = "Axiom Hive Maintainers", email = "maintainers@axiomhive.io"}
+]
+keywords = [
+    "payments",
+    "fintech",
+    "observability",
+    "reconciliation",
+    "enrichment",
+    "diagnostics",
+    "utility-layer"
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Financial and Insurance Industry",
+    "License :: OSI Approved :: Apache Software License",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Office/Business :: Financial",
+    "Topic :: System :: Monitoring",
+]
+dependencies = [
+    # Core
+    "pydantic>=2.6,<3",
+    "pydantic-settings>=2.2,<3",
+    "structlog>=24.1,<25",
+    "python-json-logger>=2.0,<3",
+    
+    # Data & Pipeline
+    "pyflink>=1.18,<2",
+    "pyiceberg>=0.6,<1",
+    "pandas>=2.2,<3",
+    "pyarrow>=15.0,<16",
+    
+    # Connectors
+    "psycopg[binary]>=3.1,<4",      # PostgreSQL CDC
+    "kafka-python-ng>=2.2,<3",       # Kafka consumer/producer
+    "paramiko>=3.4,<4",              # SFTP
+    "httpx>=0.26,<1",                # HTTP client
+    "pyshark>=0.6,<1",               # PCAP parsing (NFC)
+    
+    # Serving
+    "strawberry-graphql>=0.220,<1",  # GraphQL
+    "fastapi>=0.109,<1",             # REST
+    "uvicorn[standard]>=0.27,<1",    # ASGI server
+    
+    # Security & Secrets
+    "hvac>=2.1,<3",                  # HashiCorp Vault
+    "cryptography>=42.0,<43",        # Crypto primitives
+    "pyjwt>=2.8,<3",                 # JWT
+    
+    # Config & Validation
+    "pyyaml>=6.0,<7",
+    "jsonschema>=4.20,<5",
+    "referencing>=0.32,<1",
+    
+    # Observability
+    "prometheus-client>=0.19,<1",
+    "opentelemetry-api>=1.22,<2",
+    "opentelemetry-sdk>=1.22,<2",
+    "opentelemetry-exporter-otlp>=1.22,<2",
+]
+
+[project.optional-dependencies]
+dev = [
+    # Testing
+    "pytest>=7.4,<8",
+    "pytest-asyncio>=0.23,<1",
+    "pytest-cov>=4.1,<5",
+    "pytest-mock>=3.12,<4",
+    "hypothesis>=6.98,<7",
+    "testcontainers>=4.6,<5",
+    "pact-python>=2.2,<3",
+    
+    # Code Quality
+    "ruff>=0.3,<1",
+    "black>=23.12,<24",
+    "isort>=5.13,<6",
+    "mypy>=1.8,<2",
+    "types-requests>=2.31,<3",
+    "types-PyYAML>=6.0,<7",
+    
+    # Pre-commit
+    "pre-commit>=3.6,<4",
+    
+    # Security
+    "pip-audit>=2.7,<3",
+    "trufflehog>=3.80,<4",
+    
+    # Documentation
+    "mkdocs>=1.5,<2",
+    "mkdocs-material>=9.5,<10",
+    "mkdocstrings[python]>=0.24,<1",
+    "mkdocs-mermaid2-plugin>=1.1,<2",
+]
+
+test = [
+    "pytest>=7.4,<8",
+    "pytest-asyncio>=0.23,<1",
+    "pytest-cov>=4.1,<5",
+    "pytest-mock>=3.12,<4",
+    "hypothesis>=6.98,<7",
+    "testcontainers>=4.6,<5",
+    "pact-python>=2.2,<3",
+]
+
+docs = [
+    "mkdocs>=1.5,<2",
+    "mkdocs-material>=9.5,<10",
+    "mkdocstrings[python]>=0.24,<1",
+    "mkdocs-mermaid2-plugin>=1.1,<2",
+]
+
+chaos = [
+    "pytest>=7.4,<8",
+    "kubernetes>=29.0,<30",  # For Litmus integration
+]
+
+[project.scripts]
+axiom-hive = "axiom_hive.cli:main"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+select = [
+    "E",   # pycodestyle
+    "F",   # pyflakes
+    "I",   # isort
+    "UP",  # pyupgrade
+    "B",   # flake8-bugbear
+    "C4",  # flake8-comprehensions
+    "SIM", # flake8-simplify
+    "T20", # flake8-print
+    "ARG", # flake8-unused-arguments
+    "PTH", # flake8-use-pathlib
+    "ERA", # eradicate
+    "PL",  # pylint
+    "TRY", # tryceratops
+]
+ignore = [
+    "S101", # assert used (allowed in tests)
+    "TRY003", # avoid bare except (allowed in specific cases)
+]
+per-file-ignores = {
+    "tests/**/*.py": ["S101", "TRY003"],
+    "scripts/**/*.py": ["T201"], # print allowed in scripts
+}
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "lf"
+
+[tool.isort]
+profile = "black"
+line_length = 100
+multi_line_output = 3
+include_trailing_comma = true
+force_grid_wrap = 0
+use_parentheses = true
+ensure_newline_before_comments = true
+
+[tool.black]
+line-length = 100
+target-version = ["py311"]
+skip-string-normalization = false
+skip-magic-trailing-comma = false
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+no_implicit_optional = true
+show_error_codes = true
+pretty = true
+
+[tool.mypy.plugins]
+pydantic = "pydantic.mypy"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "-ra",
+    "--cov=src",
+    "--cov-report=term-missing",
+    "--cov-fail-under=80",
+]
+markers = [
+    "unit: Unit tests (no external dependencies)",
+    "integration: Integration tests (Testcontainers)",
+    "contract: Contract tests (Pact)",
+    "chaos: Chaos experiments (Litmus)",
+    "slow: Tests taking > 10s",
+]
+
+[tool.coverage.run]
+source = ["src"]
+omit = [
+    "*/tests/*",
+    "*/migrations/*",
+    "*/conftest.py",
+]
+branch = true
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "def __repr__",
+    "raise AssertionError",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+]
+
+[tool.pip-audit]
+desc = false
+format = "json"
+output = "pip-audit-report.json"
+
+[tool.trufflehog]
+fail = true
+json = true
+output = "trufflehog-report.json"
+
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["axiom_hive*"]
+
+[tool.setuptools.package-dir]
+"" = "src"
